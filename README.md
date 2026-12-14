@@ -38,13 +38,16 @@ Run `./bootstrap.sh --help` or `./enter.sh --help` for the full CLI help page.
 ./enter.sh -e proot -- bash -c 'apt-get update && apt-get download gawk gzip'
 ```
 
-### Lightflow (agent / CLI)
+### Lightflow (bundled runner in `./bin/lightflow`)
 
 ```bash
 # Dry-run with either engine
-lightflow run workflow/lightflow.yaml --input '{"engine": "fakechroot", "dry_run": true}'
-lightflow run workflow/lightflow.yaml --input '{"engine": "proot", "dry_run": true}'
+./bin/lightflow start --lightflow=workflow/lightflow.yaml --log_id=dry-fc \
+  --payload='{"inputs":{"engine":"fakechroot","dry_run":true}}'
+./bin/lightflow start --lightflow=workflow/lightflow.yaml --log_id=dry-pr \
+  --payload='{"inputs":{"engine":"proot","dry_run":true}}'
 
 # Run full bootstrap
-lightflow run workflow/lightflow.yaml --input '{"engine": "fakechroot", "suite": "sid", "arch": "arm64"}'
+./bin/lightflow start --lightflow=workflow/lightflow.yaml --log_id=deb-sid \
+  --payload='{"inputs":{"engine":"fakechroot","suite":"sid","arch":"arm64"}}'
 ```

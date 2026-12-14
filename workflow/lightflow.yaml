@@ -7,13 +7,13 @@ strict_expressions: true
 
 actions:
   - id: check_prereqs
-    python_import: workflow.actions.check_prereqs
+    python_import: actions.check_prereqs
   - id: install_fakechroot_env
-    python_import: workflow.actions.install_fakechroot_env
+    python_import: actions.install_fakechroot_env
   - id: run_debootstrap
-    python_import: workflow.actions.run_debootstrap
+    python_import: actions.run_debootstrap
   - id: verify_rootfs
-    python_import: workflow.actions.verify_rootfs
+    python_import: actions.verify_rootfs
 
 stages:
   - name: check_prereqs
