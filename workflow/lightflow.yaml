@@ -1,46 +1,239 @@
-name: fakechroot_termux_debootstrap
-description: >-
-  Deterministic Termux glibc fakechroot + fakehardlink + fakeroot debootstrap
-  workflow that installs debian-dynamic.env, bootstraps Debian (default: sid
-  arm64) into $HOME/debian-dynamic, and verifies the resulting rootfs.
-strict_expressions: true
+# Lightflow DAG: fakechroot-termux-debootstrap (strict, operator_action gate-driven)
+#
+# Modeled after ~/.xmake/harness/workflow/ai-xmake-provider/lightflow.yaml:
+# - actions: [] — zero Python action registry required; the agent executes
+#   each gate's instructions via its shell tool and resumes with a JSON payload.
+# - strict_expressions: true — every run_if guards absent keys with has(...).
+# - Dynamic by design — no hardcoded suite (sid/trixie/bookworm), name, or engine.
 
-actions:
-  - id: check_prereqs
-    python_import: actions.check_prereqs
-  - id: install_fakechroot_env
-    python_import: actions.install_fakechroot_env
-  - id: run_debootstrap
-    python_import: actions.run_debootstrap
-  - id: verify_rootfs
-    python_import: actions.verify_rootfs
+name: fakechroot-termux-debootstrap
+description: >-
+  Gate-driven workflow to bootstrap, fetch Debian arm64 .debs from, or tear down
+  a dynamic Debian glibc environment on Termux via either fakechroot (+ fakehardlink
+  + fakeroot + debootstrap) or proot (pd build).
+strict_expressions: true
+actions: []
+
+metadata:
+  repo: "https://github.com/bendzgerona/fakechroot-termux-debootstrap"
+  engines: "fakechroot, proot"
+  roles: "intake, locator, configurator, executor, verifier, teardown"
 
 stages:
-  - name: check_prereqs
-    description: Verify Termux glibc fakechroot, libfakehardlink.so, fakeroot, and debootstrap exist
-    python_action:
-      action_id: check_prereqs
+  # ── 1. INTAKE — declare intent, engine, suite, name ───────────────
+  - name: intent
+    description: "Intake: declare intent, engine, Debian suite, and target name"
+    operator_action:
+      instructions: >-
+        "'Intake role: Ask the user (or read from request) and declare:
+        intent (bootstrap | fetch_deb | teardown),
+        engine (fakechroot | proot),
+        suite (e.g. sid, trixie, bookworm, testing),
+        name (container/dir name, e.g. debian-dynamic, debian-trixie),
+        arch (default arm64), and packages (comma-separated list if intent=fetch_deb, else empty string).
+        No filesystem changes at this stage.'"
+      json_schema: |
+        {
+          "type": "object",
+          "properties": {
+            "intent": {
+              "type": "string",
+              "enum": ["bootstrap", "fetch_deb", "teardown"]
+            },
+            "engine": {
+              "type": "string",
+              "enum": ["fakechroot", "proot"]
+            },
+            "suite": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z0-9-]+$"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9._-]*$"
+            },
+            "arch": {
+              "type": "string",
+              "enum": ["arm64", "amd64", "armhf"]
+            },
+            "packages": {
+              "type": "string"
+            }
+          },
+          "required": ["intent", "engine", "suite", "name", "arch", "packages"],
+          "additionalProperties": false
+        }
+    metadata:
+      role: "intake"
+      phase: "intent"
 
-  - name: install_fakechroot_env
-    description: Install etc/fakechroot/debian-dynamic.env into $PREFIX/glibc/etc/fakechroot/
-    run_after:
-      - check_prereqs
-    run_if: "payload.outputs.check_prereqs.ok == true"
-    python_action:
-      action_id: install_fakechroot_env
+  # ── 2. LOCATE — probe Termux host paths and binaries ──────────────
+  - name: locate
+    description: "Locator: probe PREFIX, HOME, and engine prerequisites on the host"
+    run_after: [intent]
+    operator_action:
+      instructions: >-
+        "'Locator role: Do not guess paths — probe them:
+        echo $PREFIX; echo $HOME;
+        For engine=fakechroot: verify $PREFIX/glibc/bin/fakechroot, $PREFIX/glibc/bin/fakeroot,
+        $PREFIX/glibc/lib/libfakehardlink.so, $PREFIX/glibc/lib/ld-linux-aarch64.so.1, and command -v debootstrap.
+        For engine=proot: verify command -v pd and ./Dockerfile.
+        Record resolved prefix, home, target_path ($HOME/<name> for fakechroot, or $PREFIX/var/lib/proot-distro/containers/<name>/rootfs for proot), and prereqs_ok.'"
+      json_schema: |
+        {
+          "type": "object",
+          "properties": {
+            "prefix": { "type": "string", "minLength": 1 },
+            "home": { "type": "string", "minLength": 1 },
+            "target_path": { "type": "string", "minLength": 1 },
+            "prereqs_ok": { "type": "boolean" }
+          },
+          "required": ["prefix", "home", "target_path", "prereqs_ok"],
+          "additionalProperties": false
+        }
+    metadata:
+      role: "locator"
+      phase: "probe"
 
-  - name: run_debootstrap
-    description: Run debootstrap --variant=fakechroot via fakeroot + fakechroot -e debian-dynamic
-    run_after:
-      - install_fakechroot_env
-    run_if: "payload.outputs.install_fakechroot_env.installed == true"
-    python_action:
-      action_id: run_debootstrap
+  # ── 3a. CONFIGURE (fakechroot only) — install debian-dynamic.env ──
+  - name: configure_fakechroot
+    description: "Configurator: install etc/fakechroot/debian-dynamic.env for fakechroot + fakehardlink"
+    run_after: [locate]
+    run_if: >-
+      has(payload.outputs.intent.intent) &&
+      payload.outputs.intent.intent == 'bootstrap' &&
+      payload.outputs.intent.engine == 'fakechroot' &&
+      has(payload.outputs.locate.prereqs_ok) &&
+      payload.outputs.locate.prereqs_ok == true
+    operator_action:
+      instructions: >-
+        "'Configurator role: Install ./etc/fakechroot/debian-dynamic.env into
+        <prefix>/glibc/etc/fakechroot/debian-dynamic.env (chmod 600).
+        Verify libfakehardlink.so is chained into fakechroot_lib and FAKECHROOT_ELFLOADER points to ld-linux-aarch64.so.1.'"
+      json_schema: |
+        {
+          "type": "object",
+          "properties": {
+            "env_path": { "type": "string", "minLength": 1 },
+            "confirmed": { "type": "boolean", "const": true }
+          },
+          "required": ["env_path", "confirmed"],
+          "additionalProperties": false
+        }
+    metadata:
+      role: "configurator"
+      phase: "configure"
 
-  - name: verify_rootfs
-    description: Verify bootstrapped Debian rootfs layout and apt-get binary
-    run_after:
-      - run_debootstrap
-    run_if: "payload.outputs.run_debootstrap.returncode == 0"
-    python_action:
-      action_id: verify_rootfs
+  # ── 3b. EXECUTE BOOTSTRAP (fakechroot) ────────────────────────────
+  - name: bootstrap_fakechroot
+    description: "Executor: run ./bootstrap.sh -e fakechroot -s <suite> -a <arch> -n <name>"
+    run_after: [configure_fakechroot]
+    run_if: >-
+      has(payload.outputs.configure_fakechroot.confirmed) &&
+      payload.outputs.configure_fakechroot.confirmed == true
+    operator_action:
+      instructions: >-
+        "'Executor role: Run ./bootstrap.sh -e fakechroot -s <suite> -a <arch> -n <name> <target_path>.
+        Report exit_code and whether <target_path>/etc/os-release exists.'"
+      json_schema: |
+        {
+          "type": "object",
+          "properties": {
+            "exit_code": { "type": "integer" },
+            "os_release_present": { "type": "boolean" }
+          },
+          "required": ["exit_code", "os_release_present"],
+          "additionalProperties": false
+        }
+    metadata:
+      role: "executor"
+      phase: "bootstrap"
+
+  # ── 3c. EXECUTE BOOTSTRAP (proot) ─────────────────────────────────
+  - name: bootstrap_proot
+    description: "Executor: run ./bootstrap.sh -e proot -s <suite> -n <name>"
+    run_after: [locate]
+    run_if: >-
+      has(payload.outputs.intent.intent) &&
+      payload.outputs.intent.intent == 'bootstrap' &&
+      payload.outputs.intent.engine == 'proot' &&
+      has(payload.outputs.locate.prereqs_ok) &&
+      payload.outputs.locate.prereqs_ok == true
+    operator_action:
+      instructions: >-
+        "'Executor role: Run ./bootstrap.sh -e proot -s <suite> -n <name>
+        (executes pd build --build-arg SUITE=<suite> -t <name>:latest --install-as <name> .).
+        Report exit_code and whether pd list shows <name>.'"
+      json_schema: |
+        {
+          "type": "object",
+          "properties": {
+            "exit_code": { "type": "integer" },
+            "container_registered": { "type": "boolean" }
+          },
+          "required": ["exit_code", "container_registered"],
+          "additionalProperties": false
+        }
+    metadata:
+      role: "executor"
+      phase: "bootstrap"
+
+  # ── 4. FETCH DEB (intent == fetch_deb) ────────────────────────────
+  - name: fetch_deb
+    description: "Executor: download requested Debian arm64 .deb packages via Debian apt"
+    run_after: [locate]
+    run_if: >-
+      has(payload.outputs.intent.intent) &&
+      payload.outputs.intent.intent == 'fetch_deb' &&
+      has(payload.outputs.locate.prereqs_ok) &&
+      payload.outputs.locate.prereqs_ok == true
+    operator_action:
+      instructions: >-
+        "'Executor role: Run ./enter.sh -e <engine> -n <name> -- bash -c
+        \"apt-get update && mkdir -p /tmp/debs && cd /tmp/debs && apt-get download <packages>\".
+        Report exit_code and the downloaded .deb filenames.'"
+      json_schema: |
+        {
+          "type": "object",
+          "properties": {
+            "exit_code": { "type": "integer" },
+            "downloaded_files": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "required": ["exit_code", "downloaded_files"],
+          "additionalProperties": false
+        }
+    metadata:
+      role: "executor"
+      phase: "fetch"
+
+  # ── 5. TEARDOWN (intent == teardown) ──────────────────────────────
+  - name: teardown
+    description: "Teardown: remove the target rootfs or proot container"
+    run_after: [locate]
+    run_if: >-
+      has(payload.outputs.intent.intent) &&
+      payload.outputs.intent.intent == 'teardown'
+    operator_action:
+      instructions: >-
+        "'Teardown role: For engine=proot run `pd remove <name>`.
+        For engine=fakechroot remove `<target_path>` after verifying it is not $HOME or $PREFIX.
+        Confirm removal.'"
+      json_schema: |
+        {
+          "type": "object",
+          "properties": {
+            "removed_target": { "type": "string", "minLength": 1 },
+            "confirmed": { "type": "boolean", "const": true }
+          },
+          "required": ["removed_target", "confirmed"],
+          "additionalProperties": false
+        }
+    metadata:
+      role: "teardown"
+      phase: "teardown"
