@@ -18,20 +18,21 @@ def _cfg(payload: dict[str, Any]) -> dict[str, Any]:
     home = os.environ.get("HOME", str(Path.home()))
     raw_engine = str(inputs.get("engine") or "fakechroot").lower()
     engine = "proot" if raw_engine in ("proot", "pd") else "fakechroot"
-    container = str(inputs.get("container") or "debian-dynamic")
+    suite = str(inputs.get("suite") or "sid")
+    name = str(inputs.get("name") or inputs.get("container") or f"debian-{suite}")
     default_target = (
-        Path(prefix) / "var" / "lib" / "proot-distro" / "containers" / container / "rootfs"
+        Path(prefix) / "var" / "lib" / "proot-distro" / "containers" / name / "rootfs"
         if engine == "proot"
-        else Path(home) / "debian-dynamic"
+        else Path(home) / name
     )
     return {
         "engine": engine,
         "prefix": Path(prefix),
         "glibc_prefix": Path(prefix) / "glibc",
-        "suite": str(inputs.get("suite") or "sid"),
+        "suite": suite,
         "arch": str(inputs.get("arch") or "arm64"),
         "mirror": str(inputs.get("mirror") or "http://deb.debian.org/debian"),
-        "container": container,
+        "container": name,
         "target": Path(inputs.get("target") or default_target),
         "dry_run": bool(inputs.get("dry_run", False)),
     }
@@ -97,6 +98,8 @@ def run_debootstrap(payload: dict[str, Any]) -> dict[str, Any]:
         cmd = [
             "pd",
             "build",
+            "--build-arg",
+            f"SUITE={c['suite']}",
             "-t",
             f"{c['container']}:latest",
             "--install-as",

@@ -1,9 +1,11 @@
 # Agent Instructions
 
 1. **Read `README.md` first** before making changes or running commands.
-2. Check CLI usage via `./bootstrap.sh --help` and `./enter.sh --help` to choose between engines:
-   - `fakechroot` (`fakechroot-ng`): Termux glibc `fakechroot` + `fakehardlink` + `fakeroot` + `debootstrap` → `$HOME/debian-dynamic`
-   - `proot` (`pd`): `pd build ./Dockerfile` (`debian:sid-slim` + `APT::Sandbox::User "root";`) → `debian-dynamic`
+2. **Do not assume `sid` or `debian-dynamic`** — ask the user (or read from inputs) which:
+   - **engine**: `fakechroot` (`fakechroot-ng`) or `proot` (`pd`)
+   - **suite**: `sid`, `trixie`, `bookworm`, `testing`, etc.
+   - **name / target**: container name (`--name`) or rootfs path (`TARGET`)
+   Check CLI flags via `./bootstrap.sh --help` and `./enter.sh --help`.
 3. Prefer running the deterministic Lightflow workflow via the bundled runner:
    ```bash
    ./bin/lightflow start \

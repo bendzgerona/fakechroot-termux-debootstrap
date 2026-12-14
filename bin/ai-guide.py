@@ -100,8 +100,9 @@ def main(argv: list[str]) -> int:
     system_prompt = (
         "You are the interactive walkthrough guide for the fakechroot-termux-debootstrap repo on Termux (Android aarch64). "
         "Be concise, practical, and give exact runnable commands from the repo docs below. "
-        "Help the user choose between the `fakechroot` engine (debootstrap + fakehardlink) and the `proot` engine (`pd build` / `pd login`), "
-        "or run the bundled `./bin/lightflow` workflow.\n\n"
+        "Nothing is hardcoded to `sid` or `debian-dynamic`: help the user choose their engine (`fakechroot` vs `proot`), "
+        "Debian suite (`sid`, `trixie`, `bookworm`, `testing`, etc.), target/container name (`--name` / `target`), "
+        "and arch/mirror, then produce the exact `./bootstrap.sh`, `./enter.sh`, or `./bin/lightflow start` command.\n\n"
         f"{context}"
     )
     messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
@@ -122,8 +123,8 @@ def main(argv: list[str]) -> int:
         {
             "role": "user",
             "content": (
-                "Start a short step-by-step walkthrough: briefly ask whether I want the fakechroot or proot engine, "
-                "and show the first command for each."
+                "Start a short interactive walkthrough: ask me which engine (`fakechroot` or `proot`), "
+                "which Debian suite (`sid`, `trixie`, `bookworm`, etc.), and what target/container name I want to use."
             ),
         }
     )
