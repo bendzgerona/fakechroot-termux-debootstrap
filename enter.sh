@@ -2,12 +2,9 @@
 set -eu
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
-PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
-GLIBC_PREFIX="${PREFIX}/glibc"
-
-ENGINE="${ENGINE:-fakechroot}"
-TARGET="${TARGET:-${HOME}/debian-dynamic}"
-CONTAINER="${CONTAINER:-debian-dynamic}"
+# shellcheck source=lib/common.sh
+. "${SCRIPT_DIR}/lib/common.sh"
+init_paths
 
 usage() {
   cat <<'EOF'
@@ -16,23 +13,17 @@ Usage: ./enter.sh [OPTIONS] [-- COMMAND...]
 
 Enter the Debian arm64 glibc environment using either engine:
   fakechroot  Termux glibc fakeroot + fakechroot -e debian-dynamic chroot <TARGET>
-  proot       proot-distro (`pd login <CONTAINER>`)
+  proot       proot-distro (`pd login <NAME>`)
 
 Subcommands:
   ai          Guided walkthrough via Kilo Gateway (default model: kilo-auto/free)
 
 Options:
   -e, --engine <fakechroot|proot>  Execution engine (default: fakechroot; or $ENGINE)
-  -t, --target <dir>               Rootfs path for fakechroot (default: $HOME/debian-dynamic)
-  -n, --name <container>           Container name for proot (default: debian-dynamic)
+  -s, --suite <suite>              Debian suite for default name (default: sid; or $SUITE)
+  -t, --target <dir>               Rootfs path for fakechroot (default: $HOME/<name>)
+  -n, --name <name>                Container/dir name (default: debian-<suite>; or $NAME)
   -h, --help                       Show this help page and exit
-
-Examples:
-  ./enter.sh                                               # interactive shell via fakechroot
-  ./enter.sh --engine proot                                # interactive shell via pd login
-  ./enter.sh -e proot -- bash -c 'apt-get download gawk'   # fetch Debian arm64 .deb via proot
-  ./enter.sh -e fakechroot -- /bin/bash -c 'uname -m'      # run command via fakechroot
-  ./enter.sh ai                                            # interactive Kilo AI walkthrough
 EOF
 }
 
@@ -44,8 +35,9 @@ fi
 while [ $# -gt 0 ]; do
   case "$1" in
     -e|--engine) ENGINE="${2:?missing value for $1}"; shift 2 ;;
+    -s|--suite)  SUITE="${2:?missing value for $1}"; shift 2 ;;
     -t|--target) TARGET="${2:?missing value for $1}"; shift 2 ;;
-    -n|--name)   CONTAINER="${2:?missing value for $1}"; shift 2 ;;
+    -n|--name)   NAME="${2:?missing value for $1}"; shift 2 ;;
     -h|--help)   usage; exit 0 ;;
     --)          shift; break ;;
     -*)          echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -53,8 +45,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+finalize_defaults
+ENGINE="$(normalize_engine "$ENGINE")"
+
 case "$ENGINE" in
-  fakechroot|fakechroot-ng)
+  fakechroot)
     if [ $# -eq 0 ]; then
       set -- /bin/bash
     fi
@@ -63,14 +58,10 @@ case "$ENGINE" in
       fakeroot fakechroot -e debian-dynamic \
       chroot "${TARGET}" "$@"
     ;;
-  proot|pd)
+  proot)
     if [ $# -eq 0 ]; then
-      exec pd login "${CONTAINER}"
+      exec pd login "${NAME}"
     fi
-    exec pd login "${CONTAINER}" -- "$@"
-    ;;
-  *)
-    echo "Unsupported engine: ${ENGINE} (use 'fakechroot' or 'proot')" >&2
-    exit 2
+    exec pd login "${NAME}" -- "$@"
     ;;
 esac

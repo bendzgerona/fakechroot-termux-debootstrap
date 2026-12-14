@@ -2,24 +2,18 @@
 set -eu
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
-PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
-GLIBC_PREFIX="${PREFIX}/glibc"
-
-ENGINE="${ENGINE:-fakechroot}"
-SUITE="${SUITE:-sid}"
-ARCH="${ARCH:-arm64}"
-MIRROR="${MIRROR:-http://deb.debian.org/debian}"
-NAME="${NAME:-}"
-TARGET="${TARGET:-}"
+# shellcheck source=lib/common.sh
+. "${SCRIPT_DIR}/lib/common.sh"
+init_paths
 
 usage() {
   cat <<'EOF'
 Usage: ./bootstrap.sh [OPTIONS] [TARGET]
        ./bootstrap.sh ai [AI_OPTIONS] [QUESTION...]
 
-Bootstrap a Debian arm64 glibc rootfs on Termux, toggling between engines:
+Run ./build.sh then bootstrap/install the Debian arm64 glibc environment:
   fakechroot  Termux glibc fakechroot + fakehardlink + fakeroot + debootstrap (no ptrace)
-  proot       proot-distro (`pd build`) OCI image from ./Dockerfile (seccomp-safe)
+  proot       proot-distro (`pd build` + `pd install`) from ./Dockerfile (seccomp-safe)
 
 Subcommands:
   ai          Guided walkthrough via Kilo Gateway (default model: kilo-auto/free)
@@ -34,13 +28,6 @@ Options:
 
 Positional:
   TARGET                           Rootfs directory for fakechroot (default: $HOME/<name>)
-
-Examples:
-  ./bootstrap.sh -e fakechroot -s sid -n debian-dynamic
-  ./bootstrap.sh -e fakechroot -s trixie -n debian-trixie
-  ./bootstrap.sh -e proot -s bookworm -n deb-bookworm
-  ./bootstrap.sh ai                                   # interactive Kilo AI walkthrough
-  ./bootstrap.sh ai "help me pick engine and suite"   # one-shot Kilo AI answer
 EOF
 }
 
@@ -63,25 +50,19 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-NAME="${NAME:-debian-${SUITE}}"
-TARGET="${TARGET:-${HOME}/${NAME}}"
+finalize_defaults
+ENGINE="$(normalize_engine "$ENGINE")"
+
+"${SCRIPT_DIR}/build.sh" -e "${ENGINE}" -s "${SUITE}" -n "${NAME}"
 
 case "$ENGINE" in
-  fakechroot|fakechroot-ng)
-    install -d -m 700 "${GLIBC_PREFIX}/etc/fakechroot"
-    install -m 600 "${SCRIPT_DIR}/etc/fakechroot/debian-dynamic.env" \
-      "${GLIBC_PREFIX}/etc/fakechroot/debian-dynamic.env"
-
+  fakechroot)
     exec env -u LD_PRELOAD -u LD_LIBRARY_PATH \
       PATH="${GLIBC_PREFIX}/bin:${PATH}" \
       fakeroot fakechroot -e debian-dynamic \
       debootstrap --variant=fakechroot --arch="${ARCH}" "${SUITE}" "${TARGET}" "${MIRROR}"
     ;;
-  proot|pd)
-    exec pd build --build-arg "SUITE=${SUITE}" -t "${NAME}:latest" --install-as "${NAME}" "${SCRIPT_DIR}"
-    ;;
-  *)
-    echo "Unsupported engine: ${ENGINE} (use 'fakechroot' or 'proot')" >&2
-    exit 2
+  proot)
+    exec pd install --override-alias "${NAME}" "${NAME}:latest"
     ;;
 esac

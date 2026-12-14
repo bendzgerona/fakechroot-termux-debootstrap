@@ -38,7 +38,7 @@ stages:
           "properties": {
             "intent": {
               "type": "string",
-              "enum": ["bootstrap", "fetch_deb", "teardown"]
+              "enum": ["build", "bootstrap", "fetch_deb", "teardown"]
             },
             "engine": {
               "type": "string",
@@ -98,42 +98,46 @@ stages:
       role: "locator"
       phase: "probe"
 
-  # ── 3a. CONFIGURE (fakechroot only) — install debian-dynamic.env ──
-  - name: configure_fakechroot
-    description: "Configurator: install etc/fakechroot/debian-dynamic.env for fakechroot + fakehardlink"
+  # ── 3. BUILD — prepare env (fakechroot) or OCI image (proot) ──────
+  - name: build
+    description: "Builder: run ./build.sh -e <engine> -s <suite> -n <name>"
     run_after: [locate]
     run_if: >-
       has(payload.outputs.intent.intent) &&
-      payload.outputs.intent.intent == 'bootstrap' &&
-      payload.outputs.intent.engine == 'fakechroot' &&
+      (payload.outputs.intent.intent == 'build' || payload.outputs.intent.intent == 'bootstrap') &&
       has(payload.outputs.locate.prereqs_ok) &&
       payload.outputs.locate.prereqs_ok == true
     operator_action:
       instructions: >-
-        "'Configurator role: Install ./etc/fakechroot/debian-dynamic.env into
-        <prefix>/glibc/etc/fakechroot/debian-dynamic.env (chmod 600).
-        Verify libfakehardlink.so is chained into fakechroot_lib and FAKECHROOT_ELFLOADER points to ld-linux-aarch64.so.1.'"
+        "'Builder role: Run ./build.sh -e <engine> -s <suite> -n <name>.
+        For engine=fakechroot this validates prerequisites and installs <prefix>/glibc/etc/fakechroot/debian-dynamic.env.
+        For engine=proot this builds the parameterized OCI image (<name>:latest) via pd build --build-arg SUITE=<suite>.
+        Record exit_code and built_artifact.'"
       json_schema: |
         {
           "type": "object",
           "properties": {
-            "env_path": { "type": "string", "minLength": 1 },
+            "exit_code": { "type": "integer" },
+            "built_artifact": { "type": "string", "minLength": 1 },
             "confirmed": { "type": "boolean", "const": true }
           },
-          "required": ["env_path", "confirmed"],
+          "required": ["exit_code", "built_artifact", "confirmed"],
           "additionalProperties": false
         }
     metadata:
-      role: "configurator"
-      phase: "configure"
+      role: "builder"
+      phase: "build"
 
-  # ── 3b. EXECUTE BOOTSTRAP (fakechroot) ────────────────────────────
+  # ── 4a. EXECUTE BOOTSTRAP (fakechroot) ────────────────────────────
   - name: bootstrap_fakechroot
     description: "Executor: run ./bootstrap.sh -e fakechroot -s <suite> -a <arch> -n <name>"
-    run_after: [configure_fakechroot]
+    run_after: [build]
     run_if: >-
-      has(payload.outputs.configure_fakechroot.confirmed) &&
-      payload.outputs.configure_fakechroot.confirmed == true
+      has(payload.outputs.intent.intent) &&
+      payload.outputs.intent.intent == 'bootstrap' &&
+      payload.outputs.intent.engine == 'fakechroot' &&
+      has(payload.outputs.build.confirmed) &&
+      payload.outputs.build.confirmed == true
     operator_action:
       instructions: >-
         "'Executor role: Run ./bootstrap.sh -e fakechroot -s <suite> -a <arch> -n <name> <target_path>.
@@ -152,20 +156,20 @@ stages:
       role: "executor"
       phase: "bootstrap"
 
-  # ── 3c. EXECUTE BOOTSTRAP (proot) ─────────────────────────────────
+  # ── 4b. EXECUTE BOOTSTRAP (proot) ─────────────────────────────────
   - name: bootstrap_proot
-    description: "Executor: run ./bootstrap.sh -e proot -s <suite> -n <name>"
-    run_after: [locate]
+    description: "Executor: install built OCI image via pd install --override-alias <name> <name>:latest"
+    run_after: [build]
     run_if: >-
       has(payload.outputs.intent.intent) &&
       payload.outputs.intent.intent == 'bootstrap' &&
       payload.outputs.intent.engine == 'proot' &&
-      has(payload.outputs.locate.prereqs_ok) &&
-      payload.outputs.locate.prereqs_ok == true
+      has(payload.outputs.build.confirmed) &&
+      payload.outputs.build.confirmed == true
     operator_action:
       instructions: >-
-        "'Executor role: Run ./bootstrap.sh -e proot -s <suite> -n <name>
-        (executes pd build --build-arg SUITE=<suite> -t <name>:latest --install-as <name> .).
+        "'Executor role: Run pd install --override-alias <name> <name>:latest
+        (or ./bootstrap.sh -e proot -s <suite> -n <name>).
         Report exit_code and whether pd list shows <name>.'"
       json_schema: |
         {
