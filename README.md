@@ -17,6 +17,7 @@ Run `./bootstrap.sh --help` or `./enter.sh --help` for the full CLI help page.
 - [`bootstrap.sh`](bootstrap.sh) — engine-aware bootstrapper (`--engine fakechroot|proot`, `--help`)
 - [`enter.sh`](enter.sh) — engine-aware shell/command runner (`--engine fakechroot|proot`, `--help`)
 - [`Dockerfile`](Dockerfile) — `debian:sid-slim` OCI recipe for `pd build` with `APT::Sandbox::User "root";`
+- [`bin/ai-guide.py`](bin/ai-guide.py) — zero-dependency (`urllib`) Kilo Gateway walkthrough (`./bootstrap.sh ai` / `./enter.sh ai`, default model: `kilo-auto/free`)
 - [`workflow/lightflow.yaml`](workflow/lightflow.yaml) + [`workflow/actions.py`](workflow/actions.py) — Google Lightflow DAG (`check_prereqs` → `install_fakechroot_env` → `run_debootstrap` → `verify_rootfs`) supporting `engine: fakechroot|proot`
 - [`workflow/workflow.json`](workflow/workflow.json) + [`workflow/workflow.py`](workflow/workflow.py) — Antigravity `run_workflow` entrypoint sharing `workflow/actions.py`
 
@@ -36,6 +37,10 @@ Run `./bootstrap.sh --help` or `./enter.sh --help` for the full CLI help page.
 # Engine 2: proot (pd build) -> debian-dynamic container
 ./bootstrap.sh -e proot
 ./enter.sh -e proot -- bash -c 'apt-get update && apt-get download gawk gzip'
+
+# AI Walkthrough (Kilo Gateway, default model: kilo-auto/free, no API key required)
+./bootstrap.sh ai
+./bootstrap.sh ai "how do I download debian arm64 gawk?"
 ```
 
 ### Lightflow (bundled runner in `./bin/lightflow`)

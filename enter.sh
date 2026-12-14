@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 GLIBC_PREFIX="${PREFIX}/glibc"
 
@@ -11,10 +12,14 @@ CONTAINER="${CONTAINER:-debian-dynamic}"
 usage() {
   cat <<'EOF'
 Usage: ./enter.sh [OPTIONS] [-- COMMAND...]
+       ./enter.sh ai [AI_OPTIONS] [QUESTION...]
 
 Enter the Debian arm64 glibc environment using either engine:
   fakechroot  Termux glibc fakeroot + fakechroot -e debian-dynamic chroot <TARGET>
   proot       proot-distro (`pd login <CONTAINER>`)
+
+Subcommands:
+  ai          Guided walkthrough via Kilo Gateway (default model: kilo-auto/free)
 
 Options:
   -e, --engine <fakechroot|proot>  Execution engine (default: fakechroot; or $ENGINE)
@@ -27,8 +32,14 @@ Examples:
   ./enter.sh --engine proot                                # interactive shell via pd login
   ./enter.sh -e proot -- bash -c 'apt-get download gawk'   # fetch Debian arm64 .deb via proot
   ./enter.sh -e fakechroot -- /bin/bash -c 'uname -m'      # run command via fakechroot
+  ./enter.sh ai                                            # interactive Kilo AI walkthrough
 EOF
 }
+
+if [ "${1:-}" = "ai" ]; then
+  shift
+  exec python3 "${SCRIPT_DIR}/bin/ai-guide.py" "$@"
+fi
 
 while [ $# -gt 0 ]; do
   case "$1" in

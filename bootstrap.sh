@@ -15,10 +15,14 @@ CONTAINER="${CONTAINER:-debian-dynamic}"
 usage() {
   cat <<'EOF'
 Usage: ./bootstrap.sh [OPTIONS] [TARGET]
+       ./bootstrap.sh ai [AI_OPTIONS] [QUESTION...]
 
 Bootstrap a Debian arm64 glibc rootfs on Termux, toggling between engines:
   fakechroot  Termux glibc fakechroot + fakehardlink + fakeroot + debootstrap (no ptrace)
   proot       proot-distro (`pd build`) OCI image from ./Dockerfile (seccomp-safe)
+
+Subcommands:
+  ai          Guided walkthrough via Kilo Gateway (default model: kilo-auto/free)
 
 Options:
   -e, --engine <fakechroot|proot>  Execution engine (default: fakechroot; or $ENGINE)
@@ -35,8 +39,15 @@ Examples:
   ./bootstrap.sh                                      # fakechroot + debootstrap sid -> ~/debian-dynamic
   ./bootstrap.sh --engine fakechroot -s trixie        # fakechroot + debootstrap trixie
   ./bootstrap.sh --engine proot --name debian-dynamic # pd build ./Dockerfile -> pd container
+  ./bootstrap.sh ai                                   # interactive Kilo AI walkthrough
+  ./bootstrap.sh ai "how do I download debian gawk?"  # one-shot Kilo AI answer
 EOF
 }
+
+if [ "${1:-}" = "ai" ]; then
+  shift
+  exec python3 "${SCRIPT_DIR}/bin/ai-guide.py" "$@"
+fi
 
 while [ $# -gt 0 ]; do
   case "$1" in
