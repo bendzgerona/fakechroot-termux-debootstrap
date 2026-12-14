@@ -1,44 +1,50 @@
 # fakechroot-termux-debootstrap
 
-Termux glibc `fakechroot` + `fakehardlink` + `fakeroot` environment and helper scripts for bootstrapping Debian (`sid` / `arm64`) into `$HOME/debian-dynamic` (next to `$HOME/debian-static`) without `proot`.
+Bootstrap and run a Debian (`sid` / `arm64`) glibc environment on Termux with a single engine toggle: **`fakechroot`** (Termux glibc `fakechroot` + `fakehardlink` + `fakeroot` + `debootstrap`, zero `ptrace`) or **`proot`** (`pd build` / `pd login`, Android seccomp-safe).
+
+## Engine Toggle Cheat Sheet
+
+| Engine | Bootstrap | Enter | Notes |
+|---|---|---|---|
+| `fakechroot` (`fakechroot-ng`) | `./bootstrap.sh -e fakechroot` | `./enter.sh -e fakechroot` | Uses `etc/fakechroot/debian-dynamic.env`, chains `libfakehardlink.so`, targets `$HOME/debian-dynamic` (next to `$HOME/debian-static`) |
+| `proot` (`pd`) | `./bootstrap.sh -e proot` | `./enter.sh -e proot` | Builds `./Dockerfile` (`debian:sid-slim` + `APT::Sandbox::User "root";`) as `debian-dynamic`, fetches Debian `arm64` `.deb`s cleanly as `root` |
+
+Run `./bootstrap.sh --help` or `./enter.sh --help` for the full CLI help page.
 
 ## Files
 
-- [`etc/fakechroot/debian-dynamic.env`](etc/fakechroot/debian-dynamic.env) — `fakechroot -e debian-dynamic` profile combining:
-  - Termux glibc `FAKECHROOT_ELFLOADER` (`$PREFIX/glibc/lib/ld-linux-aarch64.so.1`) + `--argv0`
-  - `libfakehardlink.so` chained into `fakechroot_lib` (so `fakechroot` doesn't clobber `LD_PRELOAD`)
-  - `debootstrap.env` + `arm64-gnu.env` `FAKECHROOT_CMD_SUBST` entries (`chroot`, `ldconfig`, `devfs`, `insserv`, `ischroot`, `mkfifo`, `systemctl`, `mount`, `systemd.postinst`)
-  - `FAKECHROOT_AF_UNIX_PATH=/tmp` and scoped `FAKECHROOT_EXCLUDE_PATH`
-- [`bootstrap.sh`](bootstrap.sh) — installs `debian-dynamic.env` into `$PREFIX/glibc/etc/fakechroot/` and runs `debootstrap --variant=fakechroot --arch=arm64 sid`
-- [`enter.sh`](enter.sh) — enters the bootstrapped rootfs via `fakeroot fakechroot -e debian-dynamic chroot`
-- [`Dockerfile`](Dockerfile) — companion `debian:sid-slim` OCI recipe for `pd build` with `APT::Sandbox::User "root";`
-- [`workflow/lightflow.yaml`](workflow/lightflow.yaml) + [`workflow/actions.py`](workflow/actions.py) — Google Lightflow DAG (`check_prereqs` → `install_fakechroot_env` → `run_debootstrap` → `verify_rootfs`) for deterministic agent execution
-- [`workflow/workflow.json`](workflow/workflow.json) + [`workflow/workflow.py`](workflow/workflow.py) — Antigravity `run_workflow` entry script sharing the same `workflow/actions.py` stages
+- [`etc/fakechroot/debian-dynamic.env`](etc/fakechroot/debian-dynamic.env) — `fakechroot -e debian-dynamic` profile (`FAKECHROOT_ELFLOADER`, `libfakehardlink.so` chained into `fakechroot_lib`, `debootstrap` + `arm64-gnu` `FAKECHROOT_CMD_SUBST`, `FAKECHROOT_AF_UNIX_PATH=/tmp`)
+- [`bootstrap.sh`](bootstrap.sh) — engine-aware bootstrapper (`--engine fakechroot|proot`, `--help`)
+- [`enter.sh`](enter.sh) — engine-aware shell/command runner (`--engine fakechroot|proot`, `--help`)
+- [`Dockerfile`](Dockerfile) — `debian:sid-slim` OCI recipe for `pd build` with `APT::Sandbox::User "root";`
+- [`workflow/lightflow.yaml`](workflow/lightflow.yaml) + [`workflow/actions.py`](workflow/actions.py) — Google Lightflow DAG (`check_prereqs` → `install_fakechroot_env` → `run_debootstrap` → `verify_rootfs`) supporting `engine: fakechroot|proot`
+- [`workflow/workflow.json`](workflow/workflow.json) + [`workflow/workflow.py`](workflow/workflow.py) — Antigravity `run_workflow` entrypoint sharing `workflow/actions.py`
 
 ## Usage
 
-### Shell
+### CLI
 
 ```bash
-# Bootstrap Debian sid arm64 into $HOME/debian-dynamic
-./bootstrap.sh "$HOME/debian-dynamic"
+# Show help pages
+./bootstrap.sh --help
+./enter.sh --help
 
-# Enter the rootfs
-./enter.sh "$HOME/debian-dynamic"
+# Engine 1: fakechroot + fakehardlink + debootstrap -> $HOME/debian-dynamic
+./bootstrap.sh -e fakechroot
+./enter.sh -e fakechroot
+
+# Engine 2: proot (pd build) -> debian-dynamic container
+./bootstrap.sh -e proot
+./enter.sh -e proot -- bash -c 'apt-get update && apt-get download gawk gzip'
 ```
 
 ### Lightflow (agent / CLI)
 
 ```bash
-# Dry-run validation
-lightflow run workflow/lightflow.yaml --input '{"dry_run": true}'
+# Dry-run with either engine
+lightflow run workflow/lightflow.yaml --input '{"engine": "fakechroot", "dry_run": true}'
+lightflow run workflow/lightflow.yaml --input '{"engine": "proot", "dry_run": true}'
 
-# Full bootstrap into $HOME/debian-dynamic
-lightflow run workflow/lightflow.yaml --input '{"suite": "sid", "arch": "arm64"}'
-```
-
-Override defaults with `SUITE`, `ARCH`, or `MIRROR`:
-
-```bash
-SUITE=trixie ./bootstrap.sh "$HOME/debian-dynamic"
+# Run full bootstrap
+lightflow run workflow/lightflow.yaml --input '{"engine": "fakechroot", "suite": "sid", "arch": "arm64"}'
 ```

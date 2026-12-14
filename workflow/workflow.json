@@ -1,24 +1,35 @@
 {
   "name": "fakechroot-termux-debootstrap",
-  "description": "Bootstrap Debian (default: sid arm64) into $HOME/debian-dynamic using Termux glibc fakechroot + fakehardlink + fakeroot.",
+  "description": "Bootstrap Debian (default: sid arm64) on Termux using either the fakechroot (+ fakehardlink + fakeroot) or proot (pd build) engine.",
   "entry": "workflow.py",
   "args": {
     "type": "object",
     "properties": {
+      "engine": {
+        "type": "string",
+        "enum": ["fakechroot", "proot"],
+        "default": "fakechroot",
+        "description": "Execution engine: fakechroot (no ptrace) or proot (pd build)"
+      },
       "suite": {
         "type": "string",
         "default": "sid",
-        "description": "Debian suite (e.g. sid, trixie, bookworm)"
+        "description": "Debian suite for fakechroot/debootstrap (e.g. sid, trixie, bookworm)"
       },
       "arch": {
         "type": "string",
         "default": "arm64",
         "description": "Debian architecture"
       },
+      "container": {
+        "type": "string",
+        "default": "debian-dynamic",
+        "description": "Container name for proot engine"
+      },
       "target": {
         "type": "string",
         "default": "/data/data/com.termux/files/home/debian-dynamic",
-        "description": "Target rootfs directory"
+        "description": "Target rootfs directory for fakechroot engine"
       },
       "mirror": {
         "type": "string",
@@ -28,7 +39,7 @@
       "dry_run": {
         "type": "boolean",
         "default": false,
-        "description": "Validate prereqs and print commands without running debootstrap"
+        "description": "Validate prereqs and print commands without executing"
       }
     }
   }

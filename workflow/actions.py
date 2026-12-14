@@ -1,4 +1,4 @@
-"""Lightflow actions for fakechroot-termux-debootstrap."""
+"""Lightflow actions for fakechroot-termux-debootstrap (supports fakechroot & proot engines)."""
 
 from __future__ import annotations
 
@@ -16,31 +16,48 @@ def _cfg(payload: dict[str, Any]) -> dict[str, Any]:
     inputs = inputs if isinstance(inputs, dict) else {}
     prefix = inputs.get("prefix") or os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
     home = os.environ.get("HOME", str(Path.home()))
+    raw_engine = str(inputs.get("engine") or "fakechroot").lower()
+    engine = "proot" if raw_engine in ("proot", "pd") else "fakechroot"
+    container = str(inputs.get("container") or "debian-dynamic")
+    default_target = (
+        Path(prefix) / "var" / "lib" / "proot-distro" / "containers" / container / "rootfs"
+        if engine == "proot"
+        else Path(home) / "debian-dynamic"
+    )
     return {
+        "engine": engine,
         "prefix": Path(prefix),
         "glibc_prefix": Path(prefix) / "glibc",
         "suite": str(inputs.get("suite") or "sid"),
         "arch": str(inputs.get("arch") or "arm64"),
         "mirror": str(inputs.get("mirror") or "http://deb.debian.org/debian"),
-        "target": Path(inputs.get("target") or (Path(home) / "debian-dynamic")),
+        "container": container,
+        "target": Path(inputs.get("target") or default_target),
         "dry_run": bool(inputs.get("dry_run", False)),
     }
 
 
 def check_prereqs(payload: dict[str, Any]) -> dict[str, Any]:
-    """Verify required Termux glibc binaries and libraries are present."""
+    """Verify required binaries/libraries for the selected engine."""
     c = _cfg(payload)
-    g = c["glibc_prefix"]
-    required = {
-        "fakechroot": g / "bin" / "fakechroot",
-        "fakeroot": g / "bin" / "fakeroot",
-        "libfakehardlink": g / "lib" / "libfakehardlink.so",
-        "elfloader": g / "lib" / "ld-linux-aarch64.so.1",
-        "debootstrap": c["prefix"] / "bin" / "debootstrap",
-    }
+    if c["engine"] == "proot":
+        required = {
+            "pd": c["prefix"] / "bin" / "pd",
+            "dockerfile": REPO_ROOT / "Dockerfile",
+        }
+    else:
+        g = c["glibc_prefix"]
+        required = {
+            "fakechroot": g / "bin" / "fakechroot",
+            "fakeroot": g / "bin" / "fakeroot",
+            "libfakehardlink": g / "lib" / "libfakehardlink.so",
+            "elfloader": g / "lib" / "ld-linux-aarch64.so.1",
+            "debootstrap": c["prefix"] / "bin" / "debootstrap",
+        }
     missing = [name for name, path in required.items() if not path.exists()]
     return {
         "ok": len(missing) == 0,
+        "engine": c["engine"],
         "missing": missing,
         "paths": {k: str(v) for k, v in required.items()},
     }
@@ -49,6 +66,9 @@ def check_prereqs(payload: dict[str, Any]) -> dict[str, Any]:
 def install_fakechroot_env(payload: dict[str, Any]) -> dict[str, Any]:
     """Install etc/fakechroot/debian-dynamic.env into $PREFIX/glibc/etc/fakechroot/."""
     c = _cfg(payload)
+    if c["engine"] == "proot":
+        return {"installed": True, "skipped": True, "engine": "proot"}
+
     src = REPO_ROOT / "etc" / "fakechroot" / "debian-dynamic.env"
     dst_dir = c["glibc_prefix"] / "etc" / "fakechroot"
     dst = dst_dir / "debian-dynamic.env"
@@ -63,6 +83,7 @@ def install_fakechroot_env(payload: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "installed": True,
+        "engine": "fakechroot",
         "source": str(src),
         "destination": str(dst),
         "dry_run": c["dry_run"],
@@ -70,37 +91,50 @@ def install_fakechroot_env(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def run_debootstrap(payload: dict[str, Any]) -> dict[str, Any]:
-    """Run debootstrap --variant=fakechroot under Termux glibc fakeroot + fakechroot."""
+    """Bootstrap the Debian rootfs using the selected engine (fakechroot or proot)."""
     c = _cfg(payload)
-    cmd = [
-        "fakeroot",
-        "fakechroot",
-        "-e",
-        "debian-dynamic",
-        "debootstrap",
-        "--variant=fakechroot",
-        f"--arch={c['arch']}",
-        c["suite"],
-        str(c["target"]),
-        c["mirror"],
-    ]
+    if c["engine"] == "proot":
+        cmd = [
+            "pd",
+            "build",
+            "-t",
+            f"{c['container']}:latest",
+            "--install-as",
+            c["container"],
+            str(REPO_ROOT),
+        ]
+        env = os.environ.copy()
+    else:
+        cmd = [
+            "fakeroot",
+            "fakechroot",
+            "-e",
+            "debian-dynamic",
+            "debootstrap",
+            "--variant=fakechroot",
+            f"--arch={c['arch']}",
+            c["suite"],
+            str(c["target"]),
+            c["mirror"],
+        ]
+        env = os.environ.copy()
+        env.pop("LD_PRELOAD", None)
+        env.pop("LD_LIBRARY_PATH", None)
+        env["PATH"] = f"{c['glibc_prefix'] / 'bin'}:{env.get('PATH', '')}"
 
     if c["dry_run"]:
         return {
             "returncode": 0,
+            "engine": c["engine"],
             "dry_run": True,
             "command": cmd,
             "target": str(c["target"]),
         }
 
-    env = os.environ.copy()
-    env.pop("LD_PRELOAD", None)
-    env.pop("LD_LIBRARY_PATH", None)
-    env["PATH"] = f"{c['glibc_prefix'] / 'bin'}:{env.get('PATH', '')}"
-
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True)
     return {
         "returncode": proc.returncode,
+        "engine": c["engine"],
         "dry_run": False,
         "command": cmd,
         "target": str(c["target"]),
@@ -114,7 +148,7 @@ def verify_rootfs(payload: dict[str, Any]) -> dict[str, Any]:
     c = _cfg(payload)
     target = c["target"]
     if c["dry_run"]:
-        return {"verified": True, "dry_run": True, "target": str(target)}
+        return {"verified": True, "engine": c["engine"], "dry_run": True, "target": str(target)}
 
     checks = {
         "os_release": (target / "etc" / "os-release").exists(),
@@ -123,6 +157,7 @@ def verify_rootfs(payload: dict[str, Any]) -> dict[str, Any]:
     }
     return {
         "verified": all(checks.values()),
+        "engine": c["engine"],
         "dry_run": False,
         "target": str(target),
         "checks": checks,
