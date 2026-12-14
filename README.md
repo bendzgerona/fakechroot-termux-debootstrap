@@ -12,8 +12,12 @@ Termux glibc `fakechroot` + `fakehardlink` + `fakeroot` environment and helper s
 - [`bootstrap.sh`](bootstrap.sh) — installs `debian-dynamic.env` into `$PREFIX/glibc/etc/fakechroot/` and runs `debootstrap --variant=fakechroot --arch=arm64 sid`
 - [`enter.sh`](enter.sh) — enters the bootstrapped rootfs via `fakeroot fakechroot -e debian-dynamic chroot`
 - [`Dockerfile`](Dockerfile) — companion `debian:sid-slim` OCI recipe for `pd build` with `APT::Sandbox::User "root";`
+- [`workflow/lightflow.yaml`](workflow/lightflow.yaml) + [`workflow/actions.py`](workflow/actions.py) — Google Lightflow DAG (`check_prereqs` → `install_fakechroot_env` → `run_debootstrap` → `verify_rootfs`) for deterministic agent execution
+- [`workflow/workflow.json`](workflow/workflow.json) + [`workflow/workflow.py`](workflow/workflow.py) — Antigravity `run_workflow` entry script sharing the same `workflow/actions.py` stages
 
 ## Usage
+
+### Shell
 
 ```bash
 # Bootstrap Debian sid arm64 into $HOME/debian-dynamic
@@ -21,6 +25,16 @@ Termux glibc `fakechroot` + `fakehardlink` + `fakeroot` environment and helper s
 
 # Enter the rootfs
 ./enter.sh "$HOME/debian-dynamic"
+```
+
+### Lightflow (agent / CLI)
+
+```bash
+# Dry-run validation
+lightflow run workflow/lightflow.yaml --input '{"dry_run": true}'
+
+# Full bootstrap into $HOME/debian-dynamic
+lightflow run workflow/lightflow.yaml --input '{"suite": "sid", "arch": "arm64"}'
 ```
 
 Override defaults with `SUITE`, `ARCH`, or `MIRROR`:

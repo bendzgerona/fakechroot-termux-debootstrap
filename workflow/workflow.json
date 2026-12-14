@@ -1,0 +1,35 @@
+{
+  "name": "fakechroot-termux-debootstrap",
+  "description": "Bootstrap Debian (default: sid arm64) into $HOME/debian-dynamic using Termux glibc fakechroot + fakehardlink + fakeroot.",
+  "entry": "workflow.py",
+  "args": {
+    "type": "object",
+    "properties": {
+      "suite": {
+        "type": "string",
+        "default": "sid",
+        "description": "Debian suite (e.g. sid, trixie, bookworm)"
+      },
+      "arch": {
+        "type": "string",
+        "default": "arm64",
+        "description": "Debian architecture"
+      },
+      "target": {
+        "type": "string",
+        "default": "/data/data/com.termux/files/home/debian-dynamic",
+        "description": "Target rootfs directory"
+      },
+      "mirror": {
+        "type": "string",
+        "default": "http://deb.debian.org/debian",
+        "description": "Debian APT mirror URL"
+      },
+      "dry_run": {
+        "type": "boolean",
+        "default": false,
+        "description": "Validate prereqs and print commands without running debootstrap"
+      }
+    }
+  }
+}

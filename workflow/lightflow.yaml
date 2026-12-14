@@ -1,0 +1,46 @@
+name: fakechroot_termux_debootstrap
+description: >-
+  Deterministic Termux glibc fakechroot + fakehardlink + fakeroot debootstrap
+  workflow that installs debian-dynamic.env, bootstraps Debian (default: sid
+  arm64) into $HOME/debian-dynamic, and verifies the resulting rootfs.
+strict_expressions: true
+
+actions:
+  - id: check_prereqs
+    python_import: workflow.actions.check_prereqs
+  - id: install_fakechroot_env
+    python_import: workflow.actions.install_fakechroot_env
+  - id: run_debootstrap
+    python_import: workflow.actions.run_debootstrap
+  - id: verify_rootfs
+    python_import: workflow.actions.verify_rootfs
+
+stages:
+  - name: check_prereqs
+    description: Verify Termux glibc fakechroot, libfakehardlink.so, fakeroot, and debootstrap exist
+    python_action:
+      action_id: check_prereqs
+
+  - name: install_fakechroot_env
+    description: Install etc/fakechroot/debian-dynamic.env into $PREFIX/glibc/etc/fakechroot/
+    run_after:
+      - check_prereqs
+    run_if: "payload.outputs.check_prereqs.ok == true"
+    python_action:
+      action_id: install_fakechroot_env
+
+  - name: run_debootstrap
+    description: Run debootstrap --variant=fakechroot via fakeroot + fakechroot -e debian-dynamic
+    run_after:
+      - install_fakechroot_env
+    run_if: "payload.outputs.install_fakechroot_env.installed == true"
+    python_action:
+      action_id: run_debootstrap
+
+  - name: verify_rootfs
+    description: Verify bootstrapped Debian rootfs layout and apt-get binary
+    run_after:
+      - run_debootstrap
+    run_if: "payload.outputs.run_debootstrap.returncode == 0"
+    python_action:
+      action_id: verify_rootfs
